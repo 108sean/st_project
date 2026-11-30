@@ -115,4 +115,50 @@ if category_col:
         
         for kw in target_keywords:
             has_kw = df_cat['서브제목'].astype(str).str.contains(kw)
-            kw_count = has_kw.
+            kw_count = has_kw.sum()
+            
+            if kw_count > 0:
+                p_a = kw_count / total_docs
+                p_a_and_b = ((has_kw) & (df_cat['고조회수여부'] == 1)).sum() / total_docs
+                confidence = p_a_and_b / p_a if p_a > 0 else 0
+                lift = confidence / p_high if p_high > 0 else 0
+                
+                association_results.append({
+                    '키워드': kw,
+                    '포함건수': kw_count,
+                    '신뢰도': confidence,
+                    '향상도': lift
+                })
+        
+        if association_results:
+            df_assoc = pd.DataFrame(association_results)
+            df_assoc = df_assoc.sort_values(by='향상도', ascending=False)
+            
+            fig_assoc = px.bar(
+                df_assoc,
+                x='키워드',
+                y='향상도',
+                text_auto='.2f',
+                color='향상도',
+                color_continuous_scale='Sunset',
+                labels={'향상도': '연관 분석 향상도 (Lift)', '키워드': '키워드'},
+                title=f"'{selected_category}' 카테고리 키워드별 고조회수 연관성 (향상도)"
+            )
+            fig_assoc.add_hline(y=1.0, line_dash="dash", line_color="gray", annotation_text="기준선 (Lift = 1.0)")
+            fig_assoc.update_traces(textfont_size=12, textangle=0, textposition="outside", cliponaxis=False)
+            st.plotly_chart(fig_assoc, use_container_width=True)
+            
+            st.markdown("""
+            💡 **연관 분석(Lift) 해석 가이드:**
+            * **향상도(Lift) > 1.0**: 해당 키워드가 포함될 경우, 평균에 비해 **고조회수 달성 확률이 높음 (긍정적 연관성)**을 의미합니다.
+            * **향상도(Lift) = 1.0**: 키워드와 조회수 간에 연관성이 없음을 의미합니다.
+            """)
+            
+            with st.expander("📋 연관 분석 상세 통계 보기"):
+                st.dataframe(df_assoc[['키워드', '포함건수', '신뢰도', '향상도']], use_container_width=True)
+        else:
+            st.warning("선택한 카테고리 내에 지정된 핵심 키워드가 포함된 서브제목이 없습니다.")
+    else:
+        st.warning("연관 분석을 수행하기에 데이터 개수가 너무 부족합니다 (최소 5개 이상 필요).")
+else:
+    st.error("❌ 데이터 파일 안에 '카테고리' 또는 '분류'와 관련된 열(Column)이 존재하지 않습니다.")
