@@ -11,7 +11,7 @@ st.set_page_config(
 )
 
 st.title("📚 K콘텐츠 서브제목 및 연관 분석 대시보드")
-st.markdown("서브제목 길이별 회귀 분석/상관계수와, 서브 카테고리별 키워드 연관 분석(고조회수 연관성)을 제공합니다.")
+st.markdown("서브제목 길이별 회귀 분석 및 상관계수와, 서브 카테고리별 키워드 연관 분석(고조회수 연관성)을 제공합니다.")
 
 # 데이터 로드 함수 (폴더 안의 CSV 파일 자동 탐색)
 @st.cache_data
@@ -102,7 +102,7 @@ if category_col:
     st.info(f"📌 **'{selected_category}'** 카테고리에 속하는 간행물은 총 **{len(df_cat)}개**입니다.")
     
     if len(df_cat) >= 5:
-        # 고조회수 기준 정의 (선택한 카테고리 내 조회수 상위 50% 또는 중앙값 이상)
+        # 고조회수 기준 정의 (선택한 카테고리 내 조회수 중앙값 이상)
         median_views = df_cat['조회수_정제'].median()
         df_cat['고조회수여부'] = (df_cat['조회수_정제'] >= median_views).astype(int)
         
@@ -114,19 +114,13 @@ if category_col:
         p_high = total_high_views / total_docs if total_docs > 0 else 0
         
         for kw in target_keywords:
-            # 키워드 포함 여부
             has_kw = df_cat['서브제목'].astype(str).str.contains(kw)
             kw_count = has_kw.sum()
             
             if kw_count > 0:
-                # 연관 규칙 지표 계산 (지지도, 신뢰도, 향상도)
-                # P(A): 키워드가 포함될 확률
                 p_a = kw_count / total_docs
-                # P(A & B): 키워드와 고조회수가 동시에 만족할 확률
                 p_a_and_b = ((has_kw) & (df_cat['고조회수여부'] == 1)).sum() / total_docs
-                # 신뢰도 P(B|A) = P(A & B) / P(A)
                 confidence = p_a_and_b / p_a if p_a > 0 else 0
-                # 향상도 Lift = P(B|A) / P(B) -> 1보다 크면 양의 연관성
                 lift = confidence / p_high if p_high > 0 else 0
                 
                 association_results.append({
@@ -138,10 +132,8 @@ if category_col:
         
         if association_results:
             df_assoc = pd.DataFrame(association_results)
-            # 향상도(Lift) 기준 내림차순 정렬
             df_assoc = df_assoc.sort_values(by='향상도', ascending=False)
             
-            # 연관 분석 향상도 막대 그래프 생성
             fig_assoc = px.bar(
                 df_assoc,
                 x='키워드',
@@ -162,12 +154,6 @@ if category_col:
             * **향상도(Lift) = 1.0**: 키워드와 조회수 간에 연관성이 없음을 의미합니다.
             """)
             
-            # 상세 수치 표 제공
             with st.expander("📋 연관 분석 상세 통계 보기"):
                 st.dataframe(df_assoc[['키워드', '포함건수', '신뢰도', '향상도']], use_container_width=True)
         else:
-            st.warning("선택한 카테고리 내에 지정된 핵심 키워드가 포함된 서브제목이 없습니다.")
-    else:
-        st.warning("연관 분석을 수행하기에 데이터 개수가 너무 부족합니다 (최소 5개 이상 필요).")
-else:
-    st.error("❌ 데이터 파일 안에 '카테고리' 또는 '분류'와 관련된 열(Column)이 존재하지 않습니다.")
