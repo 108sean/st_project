@@ -1,18 +1,17 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from sklearn.cluster import KMeans
 import glob
 
 # 페이지 설정
 st.set_page_config(
-    page_title="K콘텐츠 간행물 분석 대시보드",
+    page_title="K콘텐츠 서브 카테고리 연관 분석 대시보드",
     page_icon="📊",
     layout="wide"
 )
 
-st.title("📚 K콘텐츠 간행물 서브제목 분석 대시보드")
-st.markdown("서브제목 길이별 회귀 분석 및 상관계수, 그리고 서브 카테고리별 군집(Clustering) 분석을 제공합니다.")
+st.title("📚 K콘텐츠 서브제목 및 연관 분석 대시보드")
+st.markdown("서브제목 길이별 회귀 분석/상관계수와, 서브 카테고리별 키워드 연관 분석(고조회수 연관성)을 제공합니다.")
 
 # 데이터 로드 함수 (폴더 안의 CSV 파일 자동 탐색)
 @st.cache_data
@@ -71,7 +70,6 @@ with col_left:
 
 with col_right:
     st.markdown("**[상관계수 지표]**")
-    # 상관계수 계산
     corr_val = df_pub_sub['서브제목_길이'].corr(df_pub_sub['조회수_정제'])
     st.metric("제목 길이와 조회수 상관계수 (r)", f"{corr_val:.4f}")
     
@@ -84,9 +82,9 @@ with col_right:
 
 st.divider()
 
-# 2. 두 번째 행: 군집(Clustering) 분석 그래프
-st.subheader("🔍 서브 카테고리별 K-Means 군집(Clustering) 분석")
-st.markdown("선택한 카테고리 내에서 데이터(제목 길이, 조회수 등)를 기준으로 알고리즘이 자동으로 **유사한 성향의 그룹(군집)**으로 분류합니다.")
+# 2. 두 번째 행: 연관 분석 (Association Analysis) - 키워드와 고조회수의 연관성
+st.subheader("🔍 서브 카테고리별 키워드 연관 분석 (고조회수 연관성)")
+st.markdown("서브 카테고리를 선택한 후, **'콘텐츠'**, **'주도'**, **'동향'** 등 주요 키워드가 포함될 때 **상위 조회수(고조회수) 그룹에 속할 연관성(향상도, Lift)**을 분석합니다.")
 
 # 데이터 내 '서브카테고리' 또는 유사한 컬럼 탐색
 category_col = None
@@ -103,32 +101,73 @@ if category_col:
     df_cat = df_pub_sub[df_pub_sub[category_col] == selected_category].copy()
     st.info(f"📌 **'{selected_category}'** 카테고리에 속하는 간행물은 총 **{len(df_cat)}개**입니다.")
     
-    if len(df_cat) >= 3:
-        # 군집 분석을 위한 특성 데이터 준비 (제목 길이, 조회수 정규화 및 활용)
-        X_cluster = df_cat[['서브제목_길이', '조회수_정제']].copy()
+    if len(df_cat) >= 5:
+        # 고조회수 기준 정의 (선택한 카테고리 내 조회수 상위 50% 또는 중앙값 이상)
+        median_views = df_cat['조회수_정제'].median()
+        df_cat['고조회수여부'] = (df_cat['조회수_정제'] >= median_views).astype(int)
         
-        # 데이터가 너무 적을 경우를 대비해 군집 개수(n_clusters) 동적 조절 (기본 3개 또는 데이터 수 기준)
-        n_clusters = min(3, len(df_cat))
+        target_keywords = ["콘텐츠", "주도", "동향", "시장", "글로벌", "산업", "정책", "통계"]
+        association_results = []
         
-        kmeans = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
-        df_cat['군집'] = kmeans.fit_predict(X_cluster)
-        df_cat['군집'] = df_cat['군집'].astype(str) # 색상 구분을 위해 문자열 변환
+        total_docs = len(df_cat)
+        total_high_views = df_cat['고조회수여부'].sum()
+        p_high = total_high_views / total_docs if total_docs > 0 else 0
         
-        # 군집 결과 산점도 시각화
-        fig_cluster = px.scatter(
-            df_cat,
-            x='서브제목_길이',
-            y='조회수_정제',
-            color='군집',
-            hover_data=['서브제목', '서브등록일', '조회수_정제'],
-            labels={'서브제목_길이': '서브제목 길이 (글자수)', '조회수_정제': '조회수', '군집': '자동 분류 군집'},
-            title=f"'{selected_category}' 카테고리 내 데이터 군집(Clustering) 분포"
-        )
-        fig_cluster.update_traces(marker=dict(size=10))
-        st.plotly_chart(fig_cluster, use_container_width=True)
+        for kw in target_keywords:
+            # 키워드 포함 여부
+            has_kw = df_cat['서브제목'].astype(str).str.contains(kw)
+            kw_count = has_kw.sum()
+            
+            if kw_count > 0:
+                # 연관 규칙 지표 계산 (지지도, 신뢰도, 향상도)
+                # P(A): 키워드가 포함될 확률
+                p_a = kw_count / total_docs
+                # P(A & B): 키워드와 고조회수가 동시에 만족할 확률
+                p_a_and_b = ((has_kw) & (df_cat['고조회수여부'] == 1)).sum() / total_docs
+                # 신뢰도 P(B|A) = P(A & B) / P(A)
+                confidence = p_a_and_b / p_a if p_a > 0 else 0
+                # 향상도 Lift = P(B|A) / P(B) -> 1보다 크면 양의 연관성
+                lift = confidence / p_high if p_high > 0 else 0
+                
+                association_results.append({
+                    '키워드': kw,
+                    '포함건수': kw_count,
+                    '신뢰도': confidence,
+                    '향상도': lift
+                })
         
-        st.info("💡 **군집 분석 해석:** 데이터의 '제목 길이'와 '조회수' 패턴이 비슷한 게시물끼리 AI가 자동으로 그룹(0, 1, 2...)으로 묶어 분포를 보여줍니다.")
+        if association_results:
+            df_assoc = pd.DataFrame(association_results)
+            # 향상도(Lift) 기준 내림차순 정렬
+            df_assoc = df_assoc.sort_values(by='향상도', ascending=False)
+            
+            # 연관 분석 향상도 막대 그래프 생성
+            fig_assoc = px.bar(
+                df_assoc,
+                x='키워드',
+                y='향상도',
+                text_auto='.2f',
+                color='향상도',
+                color_continuous_scale='Sunset',
+                labels={'향상도': '연관 분석 향상도 (Lift)', '키워드': '키워드'},
+                title=f"'{selected_category}' 카테고리 키워드별 고조회수 연관성 (향상도)"
+            )
+            fig_assoc.add_hline(y=1.0, line_dash="dash", line_color="gray", annotation_text="기준선 (Lift = 1.0)")
+            fig_assoc.update_traces(textfont_size=12, textangle=0, textposition="outside", cliponaxis=False)
+            st.plotly_chart(fig_assoc, use_container_width=True)
+            
+            st.markdown("""
+            💡 **연관 분석(Lift) 해석 가이드:**
+            * **향상도(Lift) > 1.0**: 해당 키워드가 포함될 경우, 평균에 비해 **고조회수 달성 확률이 높음 (긍정적 연관성)**을 의미합니다.
+            * **향상도(Lift) = 1.0**: 키워드와 조회수 간에 연관성이 없음을 의미합니다.
+            """)
+            
+            # 상세 수치 표 제공
+            with st.expander("📋 연관 분석 상세 통계 보기"):
+                st.dataframe(df_assoc[['키워드', '포함건수', '신뢰도', '향상도']], use_container_width=True)
+        else:
+            st.warning("선택한 카테고리 내에 지정된 핵심 키워드가 포함된 서브제목이 없습니다.")
     else:
-        st.warning("군집 분석을 수행하기에 데이터 개수가 너무 부족합니다 (최소 3개 이상 필요).")
+        st.warning("연관 분석을 수행하기에 데이터 개수가 너무 부족합니다 (최소 5개 이상 필요).")
 else:
     st.error("❌ 데이터 파일 안에 '카테고리' 또는 '분류'와 관련된 열(Column)이 존재하지 않습니다.")
