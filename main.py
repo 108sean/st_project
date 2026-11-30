@@ -135,25 +135,4 @@ if category_col:
             df_assoc = df_assoc.sort_values(by='향상도', ascending=False)
             
             fig_assoc = px.bar(
-                df_assoc,
-                x='키워드',
-                y='향상도',
-                text_auto='.2f',
-                color='향상도',
-                color_continuous_scale='Sunset',
-                labels={'향상도': '연관 분석 향상도 (Lift)', '키워드': '키워드'},
-                title=f"'{selected_category}' 카테고리 키워드별 고조회수 연관성 (향상도)"
-            )
-            fig_assoc.add_hline(y=1.0, line_dash="dash", line_color="gray", annotation_text="기준선 (Lift = 1.0)")
-            fig_assoc.update_traces(textfont_size=12, textangle=0, textposition="outside", cliponaxis=False)
-            st.plotly_chart(fig_assoc, use_container_width=True)
-            
-            st.markdown("""
-            💡 **연관 분석(Lift) 해석 가이드:**
-            * **향상도(Lift) > 1.0**: 해당 키워드가 포함될 경우, 평균에 비해 **고조회수 달성 확률이 높음 (긍정적 연관성)**을 의미합니다.
-            * **향상도(Lift) = 1.0**: 키워드와 조회수 간에 연관성이 없음을 의미합니다.
-            """)
-            
-            with st.expander("📋 연관 분석 상세 통계 보기"):
-                st.dataframe(df_assoc[['키워드', '포함건수', '신뢰도', '향상도']], use_container_width=True)
-        else:
+                df
