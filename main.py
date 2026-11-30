@@ -1,17 +1,18 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+from sklearn.cluster import KMeans
 import glob
 
 # 페이지 설정
 st.set_page_config(
-    page_title="K콘텐츠 서브 카테고리 및 키워드별 분석",
+    page_title="K콘텐츠 간행물 분석 대시보드",
     page_icon="📊",
     layout="wide"
 )
 
-st.title("📚 K콘텐츠 서브 카테고리 및 키워드별 조회수 분석")
-st.markdown("서브제목 길이별 조회수(회귀선 포함)와, 서브 카테고리별 핵심 키워드의 조회수를 비교 분석합니다.")
+st.title("📚 K콘텐츠 간행물 서브제목 분석 대시보드")
+st.markdown("서브제목 길이별 회귀 분석 및 상관계수, 그리고 서브 카테고리별 군집(Clustering) 분석을 제공합니다.")
 
 # 데이터 로드 함수 (폴더 안의 CSV 파일 자동 탐색)
 @st.cache_data
@@ -49,27 +50,43 @@ col3.metric("평균 조회수", f"{df_pub_sub['조회수_정제'].mean():,.1f}�
 
 st.divider()
 
-# 1. 서브제목 길이별 조회수 산점도 + 회귀선(추세선) 추가
-st.subheader("📖 서브제목 길이에 따른 조회수 분포 및 회귀선")
-st.markdown("마우스를 점 위에 올리면 **서브제목, 등록일, 조회수**가 팝업으로 나타나며, 전체적인 조회수 회귀선(OLS)을 확인할 수 있습니다.")
+# 1. 첫 번째 행: 서브제목 길이별 회귀 분석 그래프 + 상관계수 표시 (나란히 배치)
+st.subheader("📖 서브제목 길이별 조회수 분석 및 상관계수")
 
-fig1 = px.scatter(
-    df_pub_sub,
-    x='서브제목_길이',
-    y='조회수_정제',
-    hover_data=['서브제목', '서브등록일', '조회수_정제'],
-    labels={'서브제목_길이': '서브제목 길이 (글자수)', '조회수_정제': '조회수'},
-    title="서브제목 길이별 조회수 분포 및 회귀선",
-    trendline="ols"  # 회귀선 추가
-)
-fig1.update_traces(marker=dict(size=8, color='purple'))
-st.plotly_chart(fig1, use_container_width=True)
+col_left, col_right = st.columns([2, 1])
+
+with col_left:
+    st.markdown("**[산점도 및 회귀선]** 마우스를 올리면 상세 정보가 표시됩니다.")
+    fig1 = px.scatter(
+        df_pub_sub,
+        x='서브제목_길이',
+        y='조회수_정제',
+        hover_data=['서브제목', '서브등록일', '조회수_정제'],
+        labels={'서브제목_길이': '서브제목 길이 (글자수)', '조회수_정제': '조회수'},
+        title="서브제목 길이별 조회수 OLS 회귀선",
+        trendline="ols"
+    )
+    fig1.update_traces(marker=dict(size=8, color='purple'))
+    st.plotly_chart(fig1, use_container_width=True)
+
+with col_right:
+    st.markdown("**[상관계수 지표]**")
+    # 상관계수 계산
+    corr_val = df_pub_sub['서브제목_길이'].corr(df_pub_sub['조회수_정제'])
+    st.metric("제목 길이와 조회수 상관계수 (r)", f"{corr_val:.4f}")
+    
+    if abs(corr_val) < 0.2:
+        st.info("💡 상관계수가 0에 가까워 제목 길이와 조회수 간의 선형 관계가 뚜렷하지 않습니다.")
+    elif corr_val > 0:
+        st.success("💡 양의 상관관계: 제목이 길어질수록 조회수가 다소 증가하는 경향이 있습니다.")
+    else:
+        st.warning("💡 음의 상관관계: 제목이 짧을수록 조회수가 다소 증가하는 경향이 있습니다.")
 
 st.divider()
 
-# 2. 서브 카테고리별 핵심 키워드 조회수 막대 그래프 분석
-st.subheader("🔍 서브 카테고리별 핵심 키워드 조회수 분석")
-st.markdown("서브 카테고리를 선택한 후, **'콘텐츠'**, **'주도'**, **'동향'** 등 주요 키워드 포함 여부에 따른 평균 조회수를 막대 그래프로 비교합니다.")
+# 2. 두 번째 행: 군집(Clustering) 분석 그래프
+st.subheader("🔍 서브 카테고리별 K-Means 군집(Clustering) 분석")
+st.markdown("선택한 카테고리 내에서 데이터(제목 길이, 조회수 등)를 기준으로 알고리즘이 자동으로 **유사한 성향의 그룹(군집)**으로 분류합니다.")
 
 # 데이터 내 '서브카테고리' 또는 유사한 컬럼 탐색
 category_col = None
@@ -86,49 +103,32 @@ if category_col:
     df_cat = df_pub_sub[df_pub_sub[category_col] == selected_category].copy()
     st.info(f"📌 **'{selected_category}'** 카테고리에 속하는 간행물은 총 **{len(df_cat)}개**입니다.")
     
-    if len(df_cat) > 0:
-        # 지정할 핵심 키워드 목록 (조사 제외 단어 중심)
-        target_keywords = ["콘텐츠", "주도", "동향", "시장", "글로벌", "산업", "정책", "통계", "전망"]
+    if len(df_cat) >= 3:
+        # 군집 분석을 위한 특성 데이터 준비 (제목 길이, 조회수 정규화 및 활용)
+        X_cluster = df_cat[['서브제목_길이', '조회수_정제']].copy()
         
-        keyword_comparison = []
-        for kw in target_keywords:
-            # 서브제목에 해당 키워드가 포함되어 있는지 확인
-            contains_kw = df_cat['서브제목'].astype(str).str.contains(kw)
-            match_count = contains_kw.sum()
-            
-            # 해당 키워드가 포함된 글이 최소 1개 이상 있을 때만 평균 계산
-            if match_count > 0:
-                avg_v = df_cat[contains_kw]['조회수_정제'].mean()
-                keyword_comparison.append({
-                    '키워드': kw,
-                    '평균조회수': avg_v,
-                    '포함개수': match_count
-                })
+        # 데이터가 너무 적을 경우를 대비해 군집 개수(n_clusters) 동적 조절 (기본 3개 또는 데이터 수 기준)
+        n_clusters = min(3, len(df_cat))
         
-        if keyword_comparison:
-            df_kw_stats = pd.DataFrame(keyword_comparison)
-            # 평균 조회수 높은 순으로 정렬
-            df_kw_stats = df_kw_stats.sort_values(by='평균조회수', ascending=False)
-            
-            # 막대 그래프 생성
-            fig_bar = px.bar(
-                df_kw_stats,
-                x='키워드',
-                y='평균조회수',
-                text_auto=',.1f',
-                color='키워드',
-                labels={'평균조회수': '평균 조회수', '키워드': '키워드'},
-                title=f"'{selected_category}' 카테고리 내 주요 키워드별 평균 조회수 비교"
-            )
-            fig_bar.update_traces(textfont_size=12, textangle=0, textposition="outside", cliponaxis=False)
-            st.plotly_chart(fig_bar, use_container_width=True)
-            
-            # 상세 수치 표 제공
-            with st.expander("📋 키워드별 상세 데이터 보기"):
-                st.dataframe(df_kw_stats[['키워드', '평균조회수', '포함개수']], use_container_width=True)
-        else:
-            st.warning("선택한 카테고리 내에 지정된 핵심 키워드가 포함된 서브제목이 없습니다.")
+        kmeans = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
+        df_cat['군집'] = kmeans.fit_predict(X_cluster)
+        df_cat['군집'] = df_cat['군집'].astype(str) # 색상 구분을 위해 문자열 변환
+        
+        # 군집 결과 산점도 시각화
+        fig_cluster = px.scatter(
+            df_cat,
+            x='서브제목_길이',
+            y='조회수_정제',
+            color='군집',
+            hover_data=['서브제목', '서브등록일', '조회수_정제'],
+            labels={'서브제목_길이': '서브제목 길이 (글자수)', '조회수_정제': '조회수', '군집': '자동 분류 군집'},
+            title=f"'{selected_category}' 카테고리 내 데이터 군집(Clustering) 분포"
+        )
+        fig_cluster.update_traces(marker=dict(size=10))
+        st.plotly_chart(fig_cluster, use_container_width=True)
+        
+        st.info("💡 **군집 분석 해석:** 데이터의 '제목 길이'와 '조회수' 패턴이 비슷한 게시물끼리 AI가 자동으로 그룹(0, 1, 2...)으로 묶어 분포를 보여줍니다.")
     else:
-        st.warning("해당 카테고리에 데이터가 존재하지 않습니다.")
+        st.warning("군집 분석을 수행하기에 데이터 개수가 너무 부족합니다 (최소 3개 이상 필요).")
 else:
     st.error("❌ 데이터 파일 안에 '카테고리' 또는 '분류'와 관련된 열(Column)이 존재하지 않습니다.")
