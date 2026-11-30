@@ -115,24 +115,4 @@ if category_col:
         
         for kw in target_keywords:
             has_kw = df_cat['서브제목'].astype(str).str.contains(kw)
-            kw_count = has_kw.sum()
-            
-            if kw_count > 0:
-                p_a = kw_count / total_docs
-                p_a_and_b = ((has_kw) & (df_cat['고조회수여부'] == 1)).sum() / total_docs
-                confidence = p_a_and_b / p_a if p_a > 0 else 0
-                lift = confidence / p_high if p_high > 0 else 0
-                
-                association_results.append({
-                    '키워드': kw,
-                    '포함건수': kw_count,
-                    '신뢰도': confidence,
-                    '향상도': lift
-                })
-        
-        if association_results:
-            df_assoc = pd.DataFrame(association_results)
-            df_assoc = df_assoc.sort_values(by='향상도', ascending=False)
-            
-            fig_assoc = px.bar(
-                df
+            kw_count = has_kw.
