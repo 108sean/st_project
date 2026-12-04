@@ -67,7 +67,8 @@ k콘텐츠 간행물의 어떤 주제와 제목 구조가 대중 관심을 끄�
 - 사용한 곳 / 사용하지 않은 곳 / 검증 방법:
 
 ## 참고문헌
-1. 한국콘텐츠진흥원_K콘텐츠 간행물정보_20170310.csv, 2. Python 3.11, pandas 2.3.3, NumPy 1.26.4, scikit-learn 1.8.0, plotly 6.6.0, Streamlit 1.53.1, stlite 1.4.0, matplotlib 3.10.8, Claude Fable 5.1, Gemini 3.5 Flash-Lite
+1. 한국콘텐츠진흥원_K콘텐츠 간행물정보_20170310.csv
+2. 2. Python 3.11, pandas 2.3.3, NumPy 1.26.4, scikit-learn 1.8.0, plotly 6.6.0, Streamlit 1.53.1, stlite 1.4.0, matplotlib 3.10.8, Claude Fable 5.1, Gemini 3.5 Flash-Lite
 
 ## 실행 방법
 code/main.py 실행. 필요한 라이브러리는 requirements.txt.
